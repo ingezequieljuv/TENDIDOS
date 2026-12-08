@@ -58,6 +58,22 @@ input,select{width:100%;padding:10px;border:1px solid var(--borde);border-radius
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:var(--asf2);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;z-index:2000;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
 .hide{display:none}
+.hist .it .info{flex:1;min-width:0;cursor:pointer}
+.hist .it .info b{font-size:16px}
+.hbar{display:flex;gap:6px;margin-bottom:8px}
+.hbar input{margin:0}
+.hbar button{white-space:nowrap}
+.sheet{position:fixed;inset:0;background:rgba(20,24,27,.55);z-index:3000;display:none;align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.sheet .box{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 18px)}
+.sheet .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.sheet .top h3{margin:0;font-size:17px}
+.det{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 10px}
+.det td{padding:7px 4px;border-bottom:1px solid #eceeeb;vertical-align:top}
+.det td:first-child{color:var(--gris);width:42%}
+#mapaDet{height:230px;border-radius:12px;border:1px solid var(--borde);margin-bottom:10px}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:g 0.8s linear infinite;vertical-align:-3px;margin-right:6px}
+@keyframes g{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -121,12 +137,41 @@ input,select{width:100%;padding:10px;border:1px solid var(--borde);border-radius
 
  <div class="card"><h2>Mapa</h2><div id="mapa"></div></div>
 
- <div class="card hist"><h2>Mediciones guardadas</h2><div id="hist"><p class="hint">Aún no hay mediciones.</p></div></div>
+ <div class="card hist"><h2>Mediciones guardadas</h2>
+  <div class="hbar"><input id="buscar" placeholder="Buscar por nota, cadenamiento o fecha"><button class="lite" id="btnPdfAll">📄 PDF de todas</button></div>
+  <div id="hist"><p class="hint">Aún no hay mediciones.</p></div>
+  <p class="hint">Toca una medición para verla completa, con su mapa, y sacar su PDF.</p>
+ </div>
  <p class="hint" style="text-align:center">Precisión típica del GPS del celular en campo abierto: 2 a 5 m por punto. Úsalo para control de avance; para estimaciones manda el cadenamiento topográfico.</p>
 </main>
 <div class="toast" id="toast"></div>
 
+<!-- DETALLE DE MEDICIÓN GUARDADA -->
+<div class="sheet" id="shDet"><div class="box">
+ <div class="top"><h3 id="detTit">Medición</h3><button class="lite" data-close>✕ Cerrar</button></div>
+ <div class="res"><div class="dist" id="detDist">—</div><div class="err" id="detErr"></div></div>
+ <div id="mapaDet"></div>
+ <table class="det" id="detTabla"></table>
+ <label>Nota<input id="detNota" placeholder="Carril, cuerpo, capa…"></label>
+ <button class="big" id="detPdf">📄 Generar PDF</button>
+ <div class="acts">
+  <button class="lite" id="detWa">🟢 WhatsApp</button>
+  <button class="lite" id="detMapa">🗺 Ver en mapa grande</button>
+  <button class="lite" id="detDel">🗑 Borrar</button>
+ </div>
+</div></div>
+
+<!-- PDF LISTO -->
+<div class="sheet" id="shPdf"><div class="box">
+ <div class="top"><h3>PDF listo ✔</h3><button class="lite" data-close>✕ Cerrar</button></div>
+ <p class="hint" id="pdfNom" style="font-size:14px;word-break:break-all"></p>
+ <button class="big ama" id="pdfShare">Guardar en Archivos / Compartir</button>
+ <button class="big" id="pdfOpen">Ver PDF</button>
+ <p class="hint">En “Guardar en Archivos / Compartir” elige <b>Guardar en Archivos</b> para tenerlo en tu iPhone, o mándalo por WhatsApp o correo. Desde “Ver PDF” también lo puedes imprimir.</p>
+</div></div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const R=6371008.8, rad=d=>d*Math.PI/180;
@@ -239,11 +284,129 @@ function texto(m){const f=new Date(m.t).toLocaleString("es-MX",{dateStyle:"mediu
 $("btnSave").onclick=()=>{calc();if(!cur){toast("Primero mide algo");return}const h=hist();h.unshift(cur);setHist(h.slice(0,200));renderHist();toast("Medición guardada")};
 $("btnWa").onclick=()=>{calc();if(!cur){toast("Primero mide algo");return}location.href="https://wa.me/?text="+encodeURIComponent(texto(cur))};
 $("btnNew").onclick=()=>{A=B=null;track=[];recLen=0;recOn=false;$("btnRec").textContent="Iniciar recorrido";$("btnRec").classList.remove("rojo");$("recDist").textContent="0.0 m";$("recInfo").textContent="Detenido";$("pA").innerHTML="<b>Inicio</b>Sin marcar";$("pB").innerHTML="<b>Fin</b>Sin marcar";$("nota").value="";calc()};
-function renderHist(){const h=hist(),box=$("hist");if(!h.length){box.innerHTML='<p class="hint">Aún no hay mediciones.</p>';return}
- box.innerHTML=h.map((m,i)=>`<div class="it"><div><b>${fmt(m.d,1)} m</b> ±${fmt(m.e,1)}${m.c0?` · ${m.c0}${m.cf?"→"+m.cf:""}`:""}<br><span class="hint">${new Date(m.t).toLocaleString("es-MX",{dateStyle:"short",timeStyle:"short"})}${m.nota?" · "+m.nota.replace(/[<>&]/g,""):""}</span></div><div style="display:flex;gap:4px"><button class="lite" data-wa="${i}">🟢</button><button class="lite" data-del="${i}">🗑</button></div></div>`).join("")}
-$("hist").addEventListener("click",e=>{const w=e.target.closest("[data-wa]"),d=e.target.closest("[data-del]");const h=hist();
- if(w)location.href="https://wa.me/?text="+encodeURIComponent(texto(h[+w.dataset.wa]));
- if(d){if(!d.dataset.ok){d.dataset.ok=1;d.textContent="¿Borrar?";return}h.splice(+d.dataset.del,1);setHist(h);renderHist()}});
+const esc=s=>String(s==null?"":s).replace(/[<>&"]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[c]));
+const fecha=(t,o)=>new Date(t).toLocaleString("es-MX",o||{dateStyle:"medium",timeStyle:"short"});
+function renderHist(){const h=hist(),box=$("hist"),q=$("buscar").value.trim().toLowerCase();
+ if(!h.length){box.innerHTML='<p class="hint">Aún no hay mediciones.</p>';return}
+ const lista=h.map((m,i)=>({m,i})).filter(({m})=>!q||[m.nota,m.c0,m.cf,fecha(m.t),fmt(m.d,1)].join(" ").toLowerCase().includes(q));
+ if(!lista.length){box.innerHTML='<p class="hint">Nada coincide con la búsqueda.</p>';return}
+ box.innerHTML=lista.map(({m,i})=>`<div class="it"><div class="info" data-ver="${i}"><b>${fmt(m.d,1)} m</b> ±${fmt(m.e,1)}${m.c0?` · ${esc(m.c0)}${m.cf?" → "+esc(m.cf):""}`:""}<br><span class="hint">${fecha(m.t,{dateStyle:"short",timeStyle:"short"})}${m.nota?" · "+esc(m.nota):""}</span></div><div style="display:flex;gap:4px"><button class="lite" data-pdf="${i}">📄</button><button class="lite" data-wa="${i}">🟢</button></div></div>`).join("")}
+$("buscar").addEventListener("input",renderHist);
+$("hist").addEventListener("click",e=>{const h=hist(),g=a=>e.target.closest("["+a+"]");let x;
+ if(x=g("data-wa"))location.href="https://wa.me/?text="+encodeURIComponent(texto(h[+x.dataset.wa]));
+ else if(x=g("data-pdf"))hacerPdf([h[+x.dataset.pdf]],x);
+ else if(x=g("data-ver"))verDet(+x.dataset.ver)});
+
+/* ---------- detalle de medición guardada ---------- */
+let detIdx=null,mapDet=null,layDet=null;
+function abrir(id){$(id).classList.add("on")}
+function cerrar(id){$(id).classList.remove("on")}
+document.querySelectorAll(".sheet").forEach(s=>s.addEventListener("click",e=>{if(e.target===s||e.target.closest("[data-close]"))s.classList.remove("on")}));
+function filas(m){const r=[["Fecha",fecha(m.t)],["Método",m.tipo==="pts"?"Dos puntos (inicio y fin)":"Recorrido"],["Longitud",fmt(m.d,1)+" m"],["Error estimado","± "+fmt(m.e,1)+" m ("+(m.d>0?fmt(m.e/m.d*100,1):"—")+" %)"]];
+ if(m.c0)r.push(["Cadenamiento inicial",m.c0]);if(m.cf)r.push(["Cadenamiento final",m.cf]);
+ if(m.an)r.push(["Ancho",fmt(m.an,2)+" m"],["Área",fmt(m.area,1)+" m²"]);
+ if(m.an&&m.es){r.push(["Espesor",fmt(m.es,1)+" cm"],["Volumen",fmt(m.vol,2)+" m³"],["Camiones",fmt(m.vol/m.cam,1)+" de "+fmt(m.cam,0)+" m³"])}
+ if(m.A)r.push(["Coord. inicio",m.A.lat.toFixed(6)+", "+m.A.lon.toFixed(6)+" (± "+fmt(m.A.acc,1)+" m)"]);
+ if(m.B)r.push(["Coord. fin",m.B.lat.toFixed(6)+", "+m.B.lon.toFixed(6)+" (± "+fmt(m.B.acc,1)+" m)"]);
+ if(m.track&&m.track.length){const a=m.track[0],b=m.track[m.track.length-1];r.push(["Puntos del recorrido",String(m.track.length)],["Coord. inicio",a[0].toFixed(6)+", "+a[1].toFixed(6)],["Coord. fin",b[0].toFixed(6)+", "+b[1].toFixed(6)])}
+ return r}
+function ptsDe(m){if(m.track&&m.track.length)return m.track.map(p=>({lat:p[0],lon:p[1]}));return[m.A,m.B].filter(Boolean)}
+function verDet(i){const m=hist()[i];if(!m)return;detIdx=i;
+ $("detTit").textContent=(m.nota||"Medición")+" · "+fecha(m.t,{dateStyle:"short"});
+ $("detDist").textContent=fmt(m.d,1)+" m";$("detErr").textContent="± "+fmt(m.e,1)+" m · "+(m.tipo==="pts"?"dos puntos":"recorrido");
+ $("detTabla").innerHTML=filas(m).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+ $("detNota").value=m.nota||"";$("detDel").textContent="🗑 Borrar";delete $("detDel").dataset.ok;
+ abrir("shDet");
+ if(ok){if(!mapDet){mapDet=L.map("mapaDet",{attributionControl:false});L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:20,maxNativeZoom:19}).addTo(mapDet);layDet=L.layerGroup().addTo(mapDet)}
+  layDet.clearLayers();const P=ptsDe(m).map(p=>[p.lat,p.lon]);
+  if(P.length){L.polyline(P,{color:"#f2b705",weight:4}).addTo(layDet);
+   [[P[0],"Inicio","#1f8a4c"],[P[P.length-1],"Fin","#b21e1c"]].forEach(([p,n,c])=>L.circleMarker(p,{radius:6,color:"#fff",weight:2,fillColor:c,fillOpacity:1}).bindTooltip(n,{permanent:true,direction:"top"}).addTo(layDet))}
+  setTimeout(()=>{mapDet.invalidateSize();if(P.length>1)mapDet.fitBounds(P,{padding:[30,30],maxZoom:19});else if(P.length)mapDet.setView(P[0],18);else mapDet.setView([19.05,-104.3],11)},60)}
+ else $("mapaDet").innerHTML='<p class="hint" style="padding:12px">El mapa necesita señal.</p>'}
+$("detNota").addEventListener("change",()=>{const h=hist();if(!h[detIdx])return;h[detIdx].nota=$("detNota").value.trim();setHist(h);renderHist();toast("Nota actualizada")});
+$("detWa").onclick=()=>{const m=hist()[detIdx];if(m)location.href="https://wa.me/?text="+encodeURIComponent(texto(m))};
+$("detPdf").onclick=()=>{const m=hist()[detIdx];if(m){m.nota=$("detNota").value.trim();hacerPdf([m],$("detPdf"))}};
+$("detMapa").onclick=()=>{const m=hist()[detIdx];if(!m||!ok)return;cerrar("shDet");layer.clearLayers();const P=ptsDe(m).map(p=>[p.lat,p.lon]);
+ if(P.length){L.polyline(P,{color:"#f2b705",weight:4}).addTo(layer);[[P[0],"Inicio","#1f8a4c"],[P[P.length-1],"Fin","#b21e1c"]].forEach(([p,n,c])=>L.circleMarker(p,{radius:6,color:"#fff",weight:2,fillColor:c,fillOpacity:1}).bindTooltip(n,{permanent:true,direction:"top"}).addTo(layer));P.length>1?map.fitBounds(P,{padding:[30,30],maxZoom:19}):map.setView(P[0],18)}
+ $("mapa").scrollIntoView({behavior:"smooth",block:"center"})};
+$("detDel").onclick=()=>{const b=$("detDel");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="¿Seguro? Toca otra vez";return}
+ const h=hist();h.splice(detIdx,1);setHist(h);renderHist();cerrar("shDet");toast("Medición borrada")};
+$("btnPdfAll").onclick=()=>{const h=hist();if(!h.length){toast("No hay mediciones guardadas");return}
+ const q=$("buscar").value.trim().toLowerCase();const lista=q?h.filter(m=>[m.nota,m.c0,m.cf,fecha(m.t),fmt(m.d,1)].join(" ").toLowerCase().includes(q)):h;
+ if(!lista.length){toast("Nada coincide con la búsqueda");return}hacerPdf(lista,$("btnPdfAll"),true)};
+
+/* ---------- imagen satelital para el PDF ---------- */
+function mapaImg(P,W,H){return new Promise(res=>{try{
+ if(!P.length){res(null);return}
+ const px=(p,z)=>{const s=256*2**z,la=Math.max(-85,Math.min(85,p.lat))*Math.PI/180;return{x:(p.lon+180)/360*s,y:(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*s}};
+ let z=19;for(;z>3;z--){const q=P.map(p=>px(p,z)),xs=q.map(a=>a.x),ys=q.map(a=>a.y);if(Math.max(...xs)-Math.min(...xs)<=W-140&&Math.max(...ys)-Math.min(...ys)<=H-120)break}
+ z=Math.min(z,18);
+ const q=P.map(p=>px(p,z)),xs=q.map(a=>a.x),ys=q.map(a=>a.y),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,x0=cx-W/2,y0=cy-H/2;
+ const cv=document.createElement("canvas");cv.width=W;cv.height=H;const g=cv.getContext("2d");g.fillStyle="#d9ddd8";g.fillRect(0,0,W,H);
+ const tiles=[];for(let tx=Math.floor(x0/256);tx<=Math.floor((x0+W)/256);tx++)for(let ty=Math.floor(y0/256);ty<=Math.floor((y0+H)/256);ty++)tiles.push([tx,ty]);
+ let pend=tiles.length,fin=false;
+ const terminar=()=>{if(fin)return;fin=true;
+  g.lineCap=g.lineJoin="round";g.strokeStyle="#000";g.globalAlpha=.35;g.lineWidth=9;g.beginPath();q.forEach((a,i)=>g[i?"lineTo":"moveTo"](a.x-x0,a.y-y0));g.stroke();
+  g.globalAlpha=1;g.strokeStyle="#f2b705";g.lineWidth=5;g.beginPath();q.forEach((a,i)=>g[i?"lineTo":"moveTo"](a.x-x0,a.y-y0));g.stroke();
+  [[q[0],"INICIO","#1f8a4c"],[q[q.length-1],"FIN","#b21e1c"]].forEach(([a,n,c])=>{const X=a.x-x0,Y=a.y-y0;g.beginPath();g.arc(X,Y,9,0,7);g.fillStyle=c;g.fill();g.lineWidth=3;g.strokeStyle="#fff";g.stroke();
+   g.font="bold 20px Helvetica,Arial";const w=g.measureText(n).width+14;g.fillStyle="rgba(28,34,38,.85)";g.fillRect(X-w/2,Y-40,w,26);g.fillStyle="#fff";g.textAlign="center";g.fillText(n,X,Y-20)});
+  g.textAlign="left";g.font="13px Helvetica,Arial";g.fillStyle="rgba(255,255,255,.8)";g.fillText("Imagen: Esri World Imagery",8,H-8);
+  try{res(cv.toDataURL("image/jpeg",.85))}catch(e){res(null)}};
+ setTimeout(terminar,9000);
+ tiles.forEach(([tx,ty])=>{const n=2**z,im=new Image();im.crossOrigin="anonymous";
+  im.onload=()=>{g.drawImage(im,tx*256-x0,ty*256-y0);if(--pend===0)terminar()};im.onerror=()=>{if(--pend===0)terminar()};
+  im.src=`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${((tx%n)+n)%n}`});
+}catch(e){res(null)}})}
+
+/* ---------- PDF ---------- */
+let pdfFile=null,pdfUrl=null;
+const pdfTxt=s=>String(s==null?"":s).replace(/→/g,"a").replace(/[^\x00-\xFF]/g,"");
+async function hacerPdf(lista,btn,todas){
+ if(!window.jspdf){toast("Para el PDF necesitas abrir la app con señal una vez");return}
+ const txt=btn&&btn.innerHTML;if(btn){btn.disabled=true;btn.innerHTML='<span class="spin" style="border-color:#888;border-right-color:transparent"></span>Generando…'}
+ try{
+  const {jsPDF}=window.jspdf,doc=new jsPDF({unit:"mm",format:"letter"}),PW=215.9,PH=279.4,M=14;
+  const enc=(t,sub)=>{doc.setFillColor(43,49,54);doc.rect(0,0,PW,24,"F");doc.setFillColor(242,183,5);doc.rect(0,24,PW,2,"F");
+   doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(15);doc.text(pdfTxt(t),M,11);doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.text(pdfTxt(sub),M,18);
+   doc.setFont("helvetica","bold");doc.setFontSize(13);doc.text("JUVISA",PW-M,14,{align:"right"});doc.setTextColor(28,34,38)};
+  const pie=()=>{const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(110);doc.setFont("helvetica","normal");
+   doc.text(pdfTxt("Medición con GPS de celular; referencia de avance, no sustituye el cadenamiento topográfico."),M,PH-8);doc.text(`Página ${i} de ${n}`,PW-M,PH-8,{align:"right"})}};
+  const hoy=fecha(Date.now());
+  if(!todas){
+   for(let k=0;k<lista.length;k++){const m=lista[k];if(k)doc.addPage();
+    enc("REPORTE DE MEDICIÓN DE TENDIDO","Medido: "+fecha(m.t)+"   ·   Generado: "+hoy);
+    let y=36;doc.setFont("helvetica","bold");doc.setFontSize(26);doc.text(fmt(m.d,1)+" m",M,y+4);
+    doc.setFont("helvetica","normal");doc.setFontSize(10);doc.setTextColor(74,82,88);doc.text(pdfTxt("± "+fmt(m.e,1)+" m · "+(m.tipo==="pts"?"dos puntos":"recorrido")),M,y+11);doc.setTextColor(28,34,38);
+    y+=18;const img=await mapaImg(ptsDe(m),1000,450);
+    if(img){const w=PW-2*M,h=w*450/1000;doc.addImage(img,"JPEG",M,y,w,h);doc.setDrawColor(201,207,203);doc.rect(M,y,w,h);y+=h+7}
+    doc.setFontSize(10);filas(m).filter(([a])=>a!=="Longitud"&&a!=="Error estimado").forEach(([a,b],i)=>{if(i%2===0){doc.setFillColor(243,244,241);doc.rect(M,y-4.4,PW-2*M,6.2,"F")}
+     doc.setFont("helvetica","normal");doc.setTextColor(74,82,88);doc.text(pdfTxt(a),M+2,y);doc.setFont("helvetica","bold");doc.setTextColor(28,34,38);doc.text(pdfTxt(b),M+62,y);y+=6.2});
+    if(m.nota){const nl=doc.splitTextToSize(pdfTxt(m.nota),PW-2*M-64);doc.setFont("helvetica","normal");doc.setTextColor(74,82,88);doc.text("Nota",M+2,y);doc.setFont("helvetica","bold");doc.setTextColor(28,34,38);doc.text(nl,M+62,y);y+=5*nl.length+1.5}
+    if(m.A&&m.B||m.track){doc.setFontSize(8.5);doc.setTextColor(30,90,160);const a=ptsDe(m),p0=a[0],p1=a[a.length-1];
+     doc.textWithLink("Ver inicio en Google Maps",M+2,y+3,{url:`https://maps.google.com/?q=${p0.lat.toFixed(6)},${p0.lon.toFixed(6)}`});
+     doc.textWithLink("Ver fin en Google Maps",M+62,y+3,{url:`https://maps.google.com/?q=${p1.lat.toFixed(6)},${p1.lon.toFixed(6)}`});doc.setTextColor(28,34,38);y+=6}
+    let fy=Math.max(y+20,PH-42);if(fy>PH-20){doc.addPage();enc("REPORTE DE MEDICIÓN DE TENDIDO","(continuación) Medido: "+fecha(m.t));fy=60}doc.setDrawColor(120);doc.line(M+10,fy,M+80,fy);doc.line(PW-M-80,fy,PW-M-10,fy);
+    doc.setFontSize(9);doc.setFont("helvetica","normal");doc.text("Midió",M+45,fy+5,{align:"center"});doc.text(pdfTxt("Revisó"),PW-M-45,fy+5,{align:"center"})}
+  }else{
+   enc("RELACIÓN DE MEDICIONES DE TENDIDO",lista.length+" mediciones   ·   Generado: "+hoy);
+   const cols=[["Fecha",30],["Cad. inicial",24],["Cad. final",24],["Long. (m)",21],["± (m)",14],["Área m²",20],["Vol. m³",18],["Nota",36.9]];
+   let y=34;const head=()=>{doc.setFillColor(43,49,54);doc.rect(M,y-5,PW-2*M,7.5,"F");doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(8.5);let x=M+1.5;cols.forEach(([c,w])=>{doc.text(pdfTxt(c),x,y);x+=w});doc.setTextColor(28,34,38);y+=7.5};
+   head();let tot=0,tA=0,tV=0;doc.setFontSize(8.5);
+   lista.forEach((m,i)=>{if(y>PH-22){doc.addPage();enc("RELACIÓN DE MEDICIONES DE TENDIDO","(continuación)");y=34;head()}
+    if(i%2===0){doc.setFillColor(243,244,241);doc.rect(M,y-4.6,PW-2*M,6.6,"F")}
+    doc.setFont("helvetica","normal");const v=[fecha(m.t,{dateStyle:"short",timeStyle:"short"}),m.c0||"-",m.cf||"-",fmt(m.d,1),fmt(m.e,1),m.an?fmt(m.area,1):"-",m.an&&m.es?fmt(m.vol,2):"-",m.nota||""];
+    let x=M+1.5;v.forEach((t,j)=>{let s=pdfTxt(t);const w=cols[j][1]-2;while(s.length>1&&doc.getTextWidth(s)>w)s=s.slice(0,-1);doc.text(s,x,y);x+=cols[j][1]});
+    tot+=m.d;if(m.an)tA+=m.area;if(m.an&&m.es)tV+=m.vol;y+=6.6});
+   doc.setDrawColor(43,49,54);doc.line(M,y-3.5,PW-M,y-3.5);doc.setFont("helvetica","bold");y+=2;
+   doc.text("TOTAL",M+1.5,y);doc.text(fmt(tot,1),M+1.5+78,y);doc.text(fmt(tA,1),M+1.5+113,y);doc.text(fmt(tV,2),M+1.5+133,y)}
+  pie();
+  const blob=doc.output("blob"),f0=lista[0],nom=todas?`Mediciones tendido ${new Date().toISOString().slice(0,10)}.pdf`:`Medicion ${new Date(f0.t).toISOString().slice(0,10)}${f0.c0?" "+f0.c0.replace(/[^\w+.-]/g,""):""} ${fmt(f0.d,0).replace(/,/g,"")} m.pdf`;
+  pdfFile=new File([blob],nom,{type:"application/pdf"});if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=URL.createObjectURL(blob);
+  $("pdfNom").textContent=nom;$("pdfShare").classList.toggle("hide",!(navigator.canShare&&navigator.canShare({files:[pdfFile]})));abrir("shPdf");
+ }catch(e){console.error(e);toast("No se pudo generar el PDF")}
+ finally{if(btn){btn.disabled=false;btn.innerHTML=txt}}}
+$("pdfShare").onclick=async()=>{if(!pdfFile)return;try{await navigator.share({files:[pdfFile],title:pdfFile.name})}catch(e){if(e.name!=="AbortError")toast("No se pudo compartir; usa Ver PDF")}};
+$("pdfOpen").onclick=()=>{if(!pdfUrl)return;const a=document.createElement("a");a.href=pdfUrl;a.download=pdfFile.name;a.target="_blank";a.rel="noopener";document.body.appendChild(a);a.click();a.remove()};
 renderHist();calc();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
